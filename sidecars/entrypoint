@@ -1,0 +1,21 @@
+#!/bin/sh
+# Serves sshd on /run/sidecar/sock with this run's keys
+set -eu
+
+# secrets are root's here, tool runs as sidecar: copy
+if [ -d /secrets ]; then
+    cp -R /secrets /run/secrets
+    chown -R sidecar: /run/secrets
+    chmod -R go= /run/secrets
+fi
+
+# no keys until start: create
+mkdir -p -m 755 /run/sshd /run/sshd-keys
+ssh-keygen -q -t ed25519 -N '' -f /run/sshd-keys/host
+ssh-keygen -q -t ed25519 -N '' -f /run/sshd-keys/client
+
+# agent sees only /run/sidecar: key, known_hosts, socket
+install -m 600 /run/sshd-keys/client /run/sidecar/key
+echo "sidecar $(cat /run/sshd-keys/host.pub)" > /run/sidecar/known_hosts
+rm -f /run/sidecar/sock
+exec socat UNIX-LISTEN:/run/sidecar/sock,mode=600,fork EXEC:"/usr/sbin/sshd -i -e"

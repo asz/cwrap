@@ -1,0 +1,10 @@
+# Base image for sidecars: sshd on a unix socket
+FROM debian:stable-slim
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        openssh-server socat python3 ca-certificates && \
+    rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* && \
+    useradd -m -u 1000 -s /bin/sh sidecar && usermod -p '*' sidecar
+COPY sshd_config /etc/ssh/sshd_config
+COPY sidecar-filter /usr/local/sbin/sidecar-filter
+COPY entrypoint /usr/local/sbin/sidecar-entrypoint
+ENTRYPOINT ["/usr/local/sbin/sidecar-entrypoint"]

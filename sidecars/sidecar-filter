@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""Runs SSH_ORIGINAL_COMMAND only if policy.toml allows every word of it"""
+import os, re, shlex, sys, tomllib
+
+POLICY = tomllib.load(open(os.environ.get("SIDECAR_POLICY", "/etc/sidecar/policy.toml"), "rb"))
+
+
+class Refused(Exception):
+    pass
+
+
+def value_ok(spec, value):
+    if isinstance(spec, list):
+        return value in spec
+    return value is not None and re.fullmatch(spec["match"], value) is not None
+
+
+def check(words):
+    """Returns the argv to run, or raises Refused saying why."""
+    if not words or words[0] not in POLICY:
+        raise Refused("unknown tool")
+    if any(w == "" or re.search(r"\s", w) for w in words):
+        raise Refused("a word contains whitespace or is empty")
+    tool, rest = words[0], words[1:]
+    t = POLICY[tool]
+    cmds = sorted(t.get("commands", {}), key=lambda k: -len(k.split()))
+    name = next((k for k in cmds if rest[:len(k.split())] == k.split()), None)
+    if name is None:
+        raise Refused("command not allowed")
+    c = t["commands"][name]
+    opts = {**t.get("options", {}), **{k: v for k, v in c.items() if k.startswith("-")}}
+    argspecs = c.get("args", [])
+    rest = rest[len(name.split()):]
+    given, args = {}, []
+    while rest:
+        w = rest.pop(0)
+        if w.startswith("-"):
+            o, eq, v = w.partition("=")
+            if o not in opts:
+                raise Refused(f"option {o} not allowed")
+            if o in given:
+                raise Refused(f"option {o} given twice")
+            spec = opts[o]
+            if spec is True:
+                if eq:
+                    raise Refused(f"{o} takes no value")
+                given[o] = None
+                continue
+            if not eq:
+                v = rest.pop(0) if rest else None
+            if not value_ok(spec, v):
+                raise Refused(f"value not allowed for {o}")
+            given[o] = v
+        else:
+            if len(args) >= len(argspecs) or not value_ok(argspecs[len(args)], w):
+                raise Refused(f"argument not allowed: {w[:60]}")
+            args.append(w)
+    for o, spec in opts.items():
+        if isinstance(spec, dict) and spec.get("required") and o not in given:
+            raise Refused(f"{o} is required")
+    for i, spec in enumerate(argspecs):
+        if spec.get("required") and i >= len(args):
+            raise Refused("a required argument is missing")
+    joined = t.get("option-style") == "--name=value"
+    argv = [tool, *name.split()]
+    for o, v in given.items():
+        argv += [o] if v is None else [f"{o}={v}"] if joined else [o, v]
+    return argv + args
+
+
+def main():
+    cmd = os.environ.get("SSH_ORIGINAL_COMMAND", "")
+    try:
+        argv = check(shlex.split(cmd))
+    except (Refused, ValueError) as e:
+        shown = cmd[:200].encode("unicode_escape").decode()
+        sys.exit(f"sidecar: refused ({e}): {shown}")
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": os.path.expanduser("~"), **POLICY[argv[0]].get("env", {})}
+    os.execvpe(argv[0], argv, env)
+
+
+if __name__ == "__main__":
+    main()
