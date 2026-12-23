@@ -13,7 +13,7 @@ CWRAP_SIDECARS=(aws)
 ```
 instances/<name>/sidecars/aws/
 ├── Containerfile   # FROM cwrap-sidecar, then install the tool
-├── policy.toml     # what the agent may run
+├── policy.toml     # what the agent may run; the agent reads it at /etc/cwrap/sidecars/<tool>/policy.toml
 └── secrets/        # the tool's credentials, at /run/secrets in the sidecar only
 ```
 

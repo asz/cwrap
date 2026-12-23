@@ -247,6 +247,7 @@ for tool in "${CWRAP_SIDECARS[@]}"; do
         for _ in {1..50}; do [[ -S "$sc_dir/sock" ]] && break; sleep 0.1; done
     fi
     VOL_FLAGS+=(-v "$sc_dir:/run/cwrap/sidecars/$tool:z" -v "$CWRAP_SRC/sidecars/wrapper:/usr/local/bin/$tool:ro,z")
+    VOL_FLAGS+=(-v "$sc_src/policy.toml:/etc/cwrap/sidecars/$tool/policy.toml:ro,z") # agent knows its limits
 done
 
 # Mount extra dirs. Only codex gets --add-dir (its writable sandbox roots); claude
