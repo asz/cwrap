@@ -43,7 +43,8 @@ Config: ~/.config/cwrap/
     Containerfile            per-instance image definition
     cwrap.conf               CWRAP_DIRS=(...), optional default_agent=claude|codex,
                              OPENSHELL_TOOLS=(<tool>...) served by sandboxes <instance>-<tool>
-                             on the host's OpenShell gateway
+                             on the host's OpenShell gateway,
+                             CWRAP_SIDECARS=(<tool>...) run from sidecars/<tool>/, see sidecars/README.md
     home/                    mounted as /home/cwrap inside container
 EOF
             exit 0
@@ -152,18 +153,32 @@ INSTANCE_HOME_DIR="$CWRAP_DIR/instances/$INSTANCE/home"
 # ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
+CWRAP_SRC="$(dirname "$(readlink -f "$0")")"
+CWRAP_SIDECARS=()
 if [[ "$DO_BUILD" -eq 1 ]]; then
     mkdir -p "$INSTANCE_DIR"
+    if [[ -f "$INSTANCE_DIR/cwrap.conf" ]]; then
+        # shellcheck source=/dev/null
+        source "$INSTANCE_DIR/cwrap.conf"
+    fi
     BUILD_FLAGS=()
     [[ "$BUILD_NO_CACHE" -eq 1 ]] && BUILD_FLAGS+=(--no-cache)
-    exec "$RUNTIME" build "${BUILD_FLAGS[@]}" -t "cwrap-${INSTANCE}:latest" -f "$INSTANCE_DIR/Containerfile" "$INSTANCE_DIR"
+    "$RUNTIME" build "${BUILD_FLAGS[@]}" -t "cwrap-${INSTANCE}:latest" -f "$INSTANCE_DIR/Containerfile" "$INSTANCE_DIR"
+    if [[ ${#CWRAP_SIDECARS[@]} -gt 0 ]]; then
+        "$RUNTIME" build "${BUILD_FLAGS[@]}" -t cwrap-sidecar:latest "$CWRAP_SRC/sidecars"
+        for tool in "${CWRAP_SIDECARS[@]}"; do
+            "$RUNTIME" build "${BUILD_FLAGS[@]}" -t "cwrap-${INSTANCE}-sidecar-${tool}:latest" "$INSTANCE_DIR/sidecars/$tool"
+            "$RUNTIME" rm -f -t 0 "cwrap-${INSTANCE}-sidecar-${tool}" >/dev/null # restarted from the new image
+        done
+    fi
+    exit 0
 fi
 
 # ---------------------------------------------------------------------------
 # run
 # ---------------------------------------------------------------------------
 
-# Source instance config (sets CWRAP_DIRS, OPENSHELL_TOOLS)
+# Source instance config (sets CWRAP_DIRS, OPENSHELL_TOOLS, CWRAP_SIDECARS)
 CWRAP_DIRS=()
 OPENSHELL_TOOLS=()
 if [[ -f "$INSTANCE_DIR/cwrap.conf" ]]; then
@@ -219,6 +234,20 @@ if [[ ${#OPENSHELL_TOOLS[@]} -gt 0 ]]; then
         NET_FLAGS+=(--add-host "default--$INSTANCE-$tool.openshell.localhost:127.0.0.1") # default: the gateway's workspace
     done
 fi
+
+# Sidecars: one container per tool, outside the pod, with the tool's credentials
+for tool in "${CWRAP_SIDECARS[@]}"; do
+    sc="cwrap-$INSTANCE-sidecar-$tool" sc_src="$INSTANCE_DIR/sidecars/$tool" sc_dir="$XDG_RUNTIME_DIR/cwrap/$INSTANCE/sidecars/$tool"
+    if [[ ! -S "$sc_dir/sock" || "$("$RUNTIME" container inspect -f '{{.State.Running}}' "$sc" 2>/dev/null)" != true ]]; then
+        "$RUNTIME" rm -f -t 0 "$sc" >/dev/null
+        mkdir -p -m 700 "$sc_dir"
+        sc_vols=(-v "$sc_dir:/run/sidecar:z" -v "$sc_src/policy.toml:/etc/sidecar/policy.toml:ro,z")
+        [[ -d "$sc_src/secrets" ]] && sc_vols+=(-v "$sc_src/secrets:/secrets:ro,z")
+        "$RUNTIME" run -d --rm --name "$sc" --read-only --tmpfs /run --tmpfs /tmp "${sc_vols[@]}" "$sc:latest" >/dev/null
+        for _ in {1..50}; do [[ -S "$sc_dir/sock" ]] && break; sleep 0.1; done
+    fi
+    VOL_FLAGS+=(-v "$sc_dir:/run/cwrap/sidecars/$tool:z" -v "$CWRAP_SRC/sidecars/wrapper:/usr/local/bin/$tool:ro,z")
+done
 
 # Mount extra dirs. Only codex gets --add-dir (its writable sandbox roots); claude
 # >= 2.1.326 asks to trust every --add-dir folder on each start and never saves it.

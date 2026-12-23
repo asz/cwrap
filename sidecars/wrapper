@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs the same command in the tool's sidecar
+tool=$(basename "$0") d=/run/cwrap/sidecars/$(basename "$0")
+q() { case $1 in *[!A-Za-z0-9_./:=,@*+-]*|'') printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;; *) printf '%s' "$1" ;; esac; }
+cmd=$tool
+for a in "$@"; do cmd="$cmd $(q "$a")"; done
+exec /usr/bin/ssh -F none -o BatchMode=yes -o LogLevel=ERROR -o User=sidecar -o IdentitiesOnly=yes \
+    -o IdentityFile="$d/key" -o UserKnownHostsFile="$d/known_hosts" \
+    -o ProxyCommand="socat - UNIX-CONNECT:$d/sock" sidecar -- "$cmd"

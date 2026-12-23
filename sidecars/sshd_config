@@ -1,0 +1,13 @@
+HostKey /run/sshd-keys/host
+AuthorizedKeysFile /run/sshd-keys/client.pub
+AllowUsers sidecar
+ForceCommand /usr/local/sbin/sidecar-filter
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+DisableForwarding yes
+PermitTTY no
+PermitUserEnvironment no
+PermitUserRC no
+Subsystem sftp none
+LogLevel ERROR
