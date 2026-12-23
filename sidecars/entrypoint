@@ -12,6 +12,11 @@ fi
 # root fs is read-only, tools cache in home: home is tmpfs
 chown sidecar: /home/sidecar
 
+# some tools take keys only via their own config: image builds it from secrets
+if [ -x /usr/local/sbin/sidecar-init ]; then
+    setpriv --reuid=sidecar --regid=sidecar --init-groups env HOME=/home/sidecar /usr/local/sbin/sidecar-init
+fi
+
 # no keys until start: create
 mkdir -p -m 755 /run/sshd /run/sshd-keys
 ssh-keygen -q -t ed25519 -N '' -f /run/sshd-keys/host

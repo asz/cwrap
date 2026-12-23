@@ -17,7 +17,7 @@ instances/<name>/sidecars/aws/
 └── secrets/        # the tool's credentials, at /run/secrets in the sidecar only
 ```
 
-`cwrap build` builds the sidecars, and `cwrap` starts them. The instance image needs `openssh-client` and `socat`.
+`cwrap build` builds the sidecars, and `cwrap` starts them. If the image has an executable `/usr/local/sbin/sidecar-init`, it runs at start as the tool's user, after the secrets are in place: for tools that read keys only from their own config. The instance image needs `openssh-client` and `socat`.
 
 ## policy.toml
 
