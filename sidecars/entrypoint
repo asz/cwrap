@@ -9,6 +9,9 @@ if [ -d /secrets ]; then
     chmod -R go= /run/secrets
 fi
 
+# root fs is read-only, tools cache in home: home is tmpfs
+chown sidecar: /home/sidecar
+
 # no keys until start: create
 mkdir -p -m 755 /run/sshd /run/sshd-keys
 ssh-keygen -q -t ed25519 -N '' -f /run/sshd-keys/host

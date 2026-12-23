@@ -243,7 +243,7 @@ for tool in "${CWRAP_SIDECARS[@]}"; do
         mkdir -p -m 700 "$sc_dir"
         sc_vols=(-v "$sc_dir:/run/sidecar:z" -v "$sc_src/policy.toml:/etc/sidecar/policy.toml:ro,z")
         [[ -d "$sc_src/secrets" ]] && sc_vols+=(-v "$sc_src/secrets:/secrets:ro,z")
-        "$RUNTIME" run -d --rm --name "$sc" --read-only --tmpfs /run --tmpfs /tmp "${sc_vols[@]}" "$sc:latest" >/dev/null
+        "$RUNTIME" run -d --rm --name "$sc" --read-only --tmpfs /run --tmpfs /tmp --tmpfs /home/sidecar "${sc_vols[@]}" "$sc:latest" >/dev/null
         for _ in {1..50}; do [[ -S "$sc_dir/sock" ]] && break; sleep 0.1; done
     fi
     VOL_FLAGS+=(-v "$sc_dir:/run/cwrap/sidecars/$tool:z" -v "$CWRAP_SRC/sidecars/wrapper:/usr/local/bin/$tool:ro,z")
