@@ -23,6 +23,11 @@ def check(words):
         raise Refused("a word contains whitespace or is empty")
     tool, rest = words[0], words[1:]
     t = POLICY[tool]
+    target = []
+    if "target" in t:  # e.g. ssh's host, before the command
+        if not rest or not value_ok(t["target"], rest[0]):
+            raise Refused("target not allowed")
+        target, rest = rest[:1], rest[1:]
     cmds = sorted(t.get("commands", {}), key=lambda k: -len(k.split()))
     name = next((k for k in cmds if rest[:len(k.split())] == k.split()), None)
     if name is None:
@@ -31,7 +36,7 @@ def check(words):
     opts = {**t.get("options", {}), **{k: v for k, v in c.items() if k.startswith("-")}}
     argspecs = c.get("args", [])
     rest = rest[len(name.split()):]
-    given, args = {}, []
+    given, args, ordered = {}, [], []
     while rest:
         w = rest.pop(0)
         if w.startswith("-"):
@@ -45,16 +50,19 @@ def check(words):
                 if eq:
                     raise Refused(f"{o} takes no value")
                 given[o] = None
+                ordered.append((o, None))
                 continue
             if not eq:
                 v = rest.pop(0) if rest else None
             if not value_ok(spec, v):
                 raise Refused(f"value not allowed for {o}")
             given[o] = v
+            ordered.append((o, v))
         else:
             if len(args) >= len(argspecs) or not value_ok(argspecs[len(args)], w):
                 raise Refused(f"argument not allowed: {w[:60]}")
             args.append(w)
+            ordered.append((w, False))
     for o, spec in opts.items():
         if isinstance(spec, dict) and spec.get("required") and o not in given:
             raise Refused(f"{o} is required")
@@ -62,10 +70,12 @@ def check(words):
         if spec.get("required") and i >= len(args):
             raise Refused("a required argument is missing")
     joined = t.get("option-style") == "--name=value"
-    argv = [tool, *name.split()]
-    for o, v in given.items():
-        argv += [o] if v is None else [f"{o}={v}"] if joined else [o, v]
-    return argv + args
+    if not t.get("keep-order"):  # options first, then args
+        ordered = [*given.items(), *((a, False) for a in args)]
+    argv = [tool, *target, *name.split()]
+    for o, v in ordered:
+        argv += [o] if v in (None, False) else [f"{o}={v}"] if joined else [o, v]
+    return argv
 
 
 def main():
